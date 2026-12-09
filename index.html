@@ -1,30 +1,209 @@
-<!doctype html>
-<html lang="en-US">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
-    <title>My test page</title>
-  </head>
-  <body>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dena Ahmadzai | Computer Science, Sacramento State</title>
+  <meta name="description" content="Dena Ahmadzai, Computer Science student at Sacramento State (Spring 2027). Systems programming in C, software testing, and a file-system consistency checker case study.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="wrap">
+      <a class="name" href="index.html">dena-ahmadzai</a>
+      <ul>
+        <li><a href="#projects">projects</a></li>
+        <li><a href="#experience">experience</a></li>
+        <li><a href="#skills">skills</a></li>
+        <li><a href="https://github.com/Dena3">github</a></li>
+        <li><a href="https://www.linkedin.com/in/dena-ahmadzai-38b2022ba">linkedin</a></li>
+      </ul>
+    </div>
+  </nav>
 
-    <h1>My Favorite Topic: Artificial Intelligence & Machine Learning</h1>
+  <main class="wrap">
+    <header class="hero">
+      <div>
+        <p class="kicker">whoami</p>
+        <h1>Dena Ahmadzai</h1>
+        <p class="lede">
+          Computer Science student at Sacramento State, graduating Spring 2027, looking for
+          software engineering internships. I like systems programming in C and the testing that
+          proves it behaves. This semester I built a checker that reads raw disk blocks and
+          reports exactly what a crash left broken.
+        </p>
+        <ul class="links">
+          <li><a class="primary" href="projects/vsfs-inspector.html">Read the case study &rarr;</a></li>
+          <li><a href="https://github.com/Dena3">GitHub</a></li>
+          <li><a href="https://www.linkedin.com/in/dena-ahmadzai-38b2022ba">LinkedIn</a></li>
+          <li><a href="mailto:dena.ahmadzazi@gmail.com">dena.ahmadzazi@gmail.com</a></li>
+        </ul>
+      </div>
+      <div class="diskmap-box" aria-hidden="true">
+        <p class="diskmap-title">clean.img &middot; 64 blocks &times; 1 KB</p>
+        <div class="diskmap">
+          <span class="sb" style="animation-delay:0ms" title="block 0"></span>
+          <span class="bm" style="animation-delay:22ms" title="block 1"></span>
+          <span class="bm" style="animation-delay:44ms" title="block 2"></span>
+          <span class="it" style="animation-delay:66ms" title="block 3"></span>
+          <span class="it" style="animation-delay:88ms" title="block 4"></span>
+          <span class="it" style="animation-delay:110ms" title="block 5"></span>
+          <span class="it" style="animation-delay:132ms" title="block 6"></span>
+          <span class="use" style="animation-delay:154ms" title="block 7"></span>
+          <span class="use" style="animation-delay:176ms" title="block 8"></span>
+          <span class="use" style="animation-delay:198ms" title="block 9"></span>
+          <span class="use" style="animation-delay:220ms" title="block 10"></span>
+          <span class="use" style="animation-delay:242ms" title="block 11"></span>
+          <span class="use" style="animation-delay:264ms" title="block 12"></span>
+          <span class="use" style="animation-delay:286ms" title="block 13"></span>
+          <span class="use" style="animation-delay:308ms" title="block 14"></span>
+          <span class="use" style="animation-delay:330ms" title="block 15"></span>
+          <span class="use" style="animation-delay:352ms" title="block 16"></span>
+          <span class="use" style="animation-delay:374ms" title="block 17"></span>
+          <span class="ind" style="animation-delay:396ms" title="block 18"></span>
+          <span class="use" style="animation-delay:418ms" title="block 19"></span>
+          <span class="use" style="animation-delay:440ms" title="block 20"></span>
+          <span style="animation-delay:462ms" title="block 21"></span>
+          <span style="animation-delay:484ms" title="block 22"></span>
+          <span style="animation-delay:506ms" title="block 23"></span>
+          <span style="animation-delay:528ms" title="block 24"></span>
+          <span style="animation-delay:550ms" title="block 25"></span>
+          <span style="animation-delay:572ms" title="block 26"></span>
+          <span style="animation-delay:594ms" title="block 27"></span>
+          <span style="animation-delay:616ms" title="block 28"></span>
+          <span style="animation-delay:638ms" title="block 29"></span>
+          <span style="animation-delay:660ms" title="block 30"></span>
+          <span style="animation-delay:682ms" title="block 31"></span>
+          <span style="animation-delay:704ms" title="block 32"></span>
+          <span style="animation-delay:726ms" title="block 33"></span>
+          <span style="animation-delay:748ms" title="block 34"></span>
+          <span style="animation-delay:770ms" title="block 35"></span>
+          <span style="animation-delay:792ms" title="block 36"></span>
+          <span style="animation-delay:814ms" title="block 37"></span>
+          <span style="animation-delay:836ms" title="block 38"></span>
+          <span style="animation-delay:858ms" title="block 39"></span>
+          <span style="animation-delay:880ms" title="block 40"></span>
+          <span style="animation-delay:902ms" title="block 41"></span>
+          <span style="animation-delay:924ms" title="block 42"></span>
+          <span style="animation-delay:946ms" title="block 43"></span>
+          <span style="animation-delay:968ms" title="block 44"></span>
+          <span style="animation-delay:990ms" title="block 45"></span>
+          <span style="animation-delay:1012ms" title="block 46"></span>
+          <span style="animation-delay:1034ms" title="block 47"></span>
+          <span style="animation-delay:1056ms" title="block 48"></span>
+          <span style="animation-delay:1078ms" title="block 49"></span>
+          <span style="animation-delay:1100ms" title="block 50"></span>
+          <span style="animation-delay:1122ms" title="block 51"></span>
+          <span style="animation-delay:1144ms" title="block 52"></span>
+          <span style="animation-delay:1166ms" title="block 53"></span>
+          <span style="animation-delay:1188ms" title="block 54"></span>
+          <span style="animation-delay:1210ms" title="block 55"></span>
+          <span style="animation-delay:1232ms" title="block 56"></span>
+          <span style="animation-delay:1254ms" title="block 57"></span>
+          <span style="animation-delay:1276ms" title="block 58"></span>
+          <span style="animation-delay:1298ms" title="block 59"></span>
+          <span style="animation-delay:1320ms" title="block 60"></span>
+          <span style="animation-delay:1342ms" title="block 61"></span>
+          <span style="animation-delay:1364ms" title="block 62"></span>
+          <span style="animation-delay:1386ms" title="block 63"></span>
+        </div>
+        <ul class="legend">
+          <li><i style="background:var(--rose)"></i>superblock</li>
+          <li><i style="background:var(--violet)"></i>bitmaps</li>
+          <li><i style="background:var(--teal)"></i>inodes</li>
+          <li><i style="background:var(--amber)"></i>data in use</li>
+          <li><i style="background:#222c33"></i>free</li>
+        </ul>
+      </div>
+    </header>
 
-    <p>
-      I am really fascinated by <strong>Artificial Intelligence</strong> and how
-      machines can be trained to think and learn like humans. <strong>Machine Learning</strong>
-      is a branch of AI that allows computers to improve themselves through experience,
-      without being explicitly programmed. Some of the most exciting applications include
-      <strong>neural networks</strong>, <strong>natural language processing</strong>, and
-      <strong>computer vision</strong>. These technologies are already changing the world
-      through things like self-driving cars, medical diagnosis, and AI assistants. You can
-      learn more at <a href="https://www.ibm.com/topics/artificial-intelligence">IBM's AI Resource Center</a>.
-    </p>
+    <section id="projects">
+      <h2><span class="label">featured project</span>What I built</h2>
 
-    <img
-      src="ai pic.jpg"
-      alt="An example of artificial intelligence generating images"
-      width="600"
-    />
+      <article class="card">
+        <span class="badge">STATUS clean</span>
+        <h3><a href="projects/vsfs-inspector.html">VSFS Inspector</a></h3>
+        <p class="meta">C11 &middot; Make &middot; Valgrind &middot; CSC 139 Operating Systems, Fall 2026</p>
+        <p>
+          A read-only file-system checker. <code>statimg</code> opens a 64 KB disk image, walks
+          the directory tree from the root inode, expands direct and indirect block pointers, and
+          cross-checks every inode and data block against the bitmaps. It finds nine kinds of crash
+          damage without writing a single byte.
+        </p>
+<div class="term"><span class="p">$</span> ./statimg test_imgs/leak_block.img
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 ...
+<span class="err">ERROR leaked_block block=25</span>
+<span class="err">STATUS corrupt errors=1</span></div>
+        <ul class="tags">
+          <li>on-disk layouts</li>
+          <li>inodes &amp; hard links</li>
+          <li>indirect pointers</li>
+          <li>crash consistency</li>
+          <li>0 Valgrind errors</li>
+        </ul>
+        <p>
+          <a href="projects/vsfs-inspector.html">Case study</a> &middot;
+          <a href="https://github.com/Dena3/vsfs-inspector">Source on GitHub</a>
+        </p>
+      </article>
+    </section>
 
-  </body>
+    <section id="experience">
+      <h2><span class="label">experience</span>Where I've worked</h2>
+      <ul class="timeline">
+        <li>
+          <h3>NASA L'SPACE Mission Concept Academy</h3>
+          <p class="role">Mission Assurance</p>
+          <p>
+            Student team developing a mission concept for a rover at the lunar South Pole. In the
+            mission assurance role I focused on risk and requirements: what could go wrong with the
+            design and how the team would know it met its goals.
+          </p>
+        </li>
+        <li>
+          <h3>EvidenTrail</h3>
+          <p class="role">QA Tester, QA Squad</p>
+          <p>
+            Tested a web application as part of a QA team: writing test cases, finding and
+            reporting defects, and re-checking fixes.
+          </p>
+        </li>
+        <li>
+          <h3>Senior Project (CSC 190/191)</h3>
+          <p class="role">Team project, in progress</p>
+          <p>
+            A discrete-event production simulation ("digital twin") for a local bakery client. I
+            started on the front end (order entry screens) and moved to the simulation engine.
+          </p>
+        </li>
+      </ul>
+    </section>
+
+    <section id="coursework">
+      <h2><span class="label">coursework</span>Relevant classes</h2>
+      <ul class="tiles">
+        <li><strong>CSC 139 &middot; Operating Systems</strong>Process lifecycle with fork/exec/waitpid, a concurrent fetch-on-miss cache, and the VSFS inspector.</li>
+        <li><strong>CSC 137 &middot; Computer Organization</strong>Built a working CPU in Logisim Evolution: ALU, register file, controller.</li>
+        <li><strong>CSC 179 &middot; Software Testing</strong>Test design and quality assurance practices.</li>
+        <li><strong>CSC 134 &middot; Databases</strong>SQL, ER modeling, normalization.</li>
+      </ul>
+    </section>
+
+    <section id="skills">
+      <h2><span class="label">skills</span>Tools I use</h2>
+      <ul class="tiles three">
+        <li><strong>languages</strong>C, Java, Python, SQL, JavaScript, HTML/CSS</li>
+        <li><strong>tools</strong>Git, Make, gcc, Valgrind, Linux shell, MySQL, Logisim</li>
+        <li><strong>practices</strong>Test case design, debugging from raw output, clear READMEs</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      Dena Ahmadzai &middot; <a href="mailto:dena.ahmadzazi@gmail.com">dena.ahmadzazi@gmail.com</a> &middot; <a href="https://github.com/Dena3">GitHub</a> &middot; <a href="https://www.linkedin.com/in/dena-ahmadzai-38b2022ba">LinkedIn</a> &middot;
+      plain HTML + CSS on GitHub Pages
+    </div>
+  </footer>
+</body>
 </html>

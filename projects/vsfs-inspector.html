@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VSFS Inspector: a file-system checker in C | Dena Ahmadzai</title>
+  <meta name="description" content="Case study: statimg, a read-only consistency checker for a 64-block teaching file system. Directory walk, indirect pointers, bitmap cross-checks, and how it was verified.">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <nav class="site-nav">
+    <div class="wrap">
+      <a class="name" href="../index.html">dena-ahmadzai</a>
+      <ul>
+        <li><a href="../index.html">home</a></li>
+        <li><a href="https://github.com/Dena3/vsfs-inspector">source</a></li>
+        <li><a href="https://github.com/Dena3">github</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <header class="hero single">
+      <p class="kicker">cat case-study.md &nbsp;# CSC 139 Operating Systems, Fall 2026</p>
+      <h1>VSFS Inspector: finding crash damage in raw disk blocks</h1>
+      <p class="lede">
+        A read-only consistency checker, written in C, for a small teaching file system. It reads a
+        64 KB disk image block by block, rebuilds the directory tree, and reports every place where
+        the metadata contradicts itself.
+      </p>
+      <ul class="links">
+        <li><a class="primary" href="https://github.com/Dena3/vsfs-inspector">View the code on GitHub</a></li>
+        <li><a href="../index.html">Back to home</a></li>
+      </ul>
+    </header>
+
+    <nav class="toc" aria-label="Contents">
+      <h2>Contents</h2>
+      <ol>
+        <li><a href="#problem">The problem</a></li>
+        <li><a href="#boundary">What I built vs. what was provided</a></li>
+        <li><a href="#layout">The on-disk layout</a></li>
+        <li><a href="#architecture">Architecture: three passes</a></li>
+        <li><a href="#decisions">Design decisions and tradeoffs</a></li>
+        <li><a href="#verification">How I verified it</a></li>
+        <li><a href="#edgecase">An edge case I had to explain</a></li>
+        <li><a href="#next">Limitations and what I would do next</a></li>
+      </ol>
+    </nav>
+
+    <section id="problem">
+      <h2><span class="label">01 problem</span>The problem</h2>
+      <p>
+        Creating a file or appending a block is one action to a user, but on disk it is several
+        separate writes: the data block, a bit in the data bitmap, the inode's pointers and size, and
+        a directory entry. If power fails between those writes, the disk is left disagreeing with
+        itself. A bitmap might say a block is in use when no file points to it, or a directory entry
+        might name an inode that was never initialized.
+      </p>
+      <p>
+        Before an OS can repair a volume (or justify a journal to prevent this), it has to detect these
+        contradictions. <code>statimg</code> is that detection step for VSFS, a 64-block file system used
+        in the course. It is read-only by design: it opens the image with <code>"rb"</code>, never
+        writes, and prints one line per problem so the output can be read by a person or diffed by a
+        test script.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Error</th><th>What is inconsistent</th><th>Real-world cause</th></tr></thead>
+          <tbody>
+            <tr><td><code>leaked_block</code></td><td>Bitmap says used, no inode points to it</td><td>Crash after bitmap write, before inode write</td></tr>
+            <tr><td><code>unmarked_block</code></td><td>Inode points to it, bitmap says free</td><td>Crash after inode write, before bitmap write</td></tr>
+            <tr><td><code>duplicate_block</code></td><td>Two pointers claim one block</td><td>Allocator handed out a block twice</td></tr>
+            <tr><td><code>invalid_block_ptr</code></td><td>Pointer outside the data region</td><td>Garbage or stale pointer</td></tr>
+            <tr><td><code>dangling_dirent</code></td><td>Entry names a free or out-of-range inode</td><td>Entry written before the inode</td></tr>
+            <tr><td><code>orphan_inode</code></td><td>Allocated inode with no directory entry</td><td>Inode written, entry never added</td></tr>
+            <tr><td><code>link_count_mismatch</code></td><td><code>link_count</code> differs from real references</td><td>Interrupted link or unlink</td></tr>
+            <tr><td><code>inode_bitmap_mismatch</code></td><td>Inode bitmap disagrees with inode type</td><td>Inode and bitmap updated separately</td></tr>
+            <tr><td><code>dir_cycle</code></td><td>Subdirectory entry leads back to an ancestor</td><td>Corrupted directory block</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="boundary">
+      <h2><span class="label">02 scope</span>What I built vs. what was provided</h2>
+      <p>
+        The course provided the header with the on-disk structs (<code>vsfs.h</code>), the
+        <code>Makefile</code>, eight test images, and a starter <code>statimg.c</code> whose
+        <code>main()</code> opens the image, reads the superblock, bitmaps, and inode table into memory,
+        and prints the final status line. The starter also had small helpers:
+        <code>read_block()</code>, <code>get_bit()</code>, and <code>type_name()</code>.
+      </p>
+      <p>I implemented the five functions that do the actual inspection:</p>
+      <ul class="plain">
+        <li><code>validate_superblock()</code>: magic number and all eight geometry fields.</li>
+        <li><code>walk_dir()</code>: recursive directory traversal, reference counting, dangling entries, cycle detection.</li>
+        <li><code>print_inode_blocks()</code>: expands direct pointers, the indirect block, and the pointers stored inside it.</li>
+        <li><code>check_block_ptr()</code>: range, bitmap, and single-owner check for one pointer.</li>
+        <li><code>check_all_inodes_and_blocks()</code>: the cross-check pass over all inodes and data blocks.</li>
+      </ul>
+      <p>
+        I also wrote a small Python script that builds extra disk images for cases the course test
+        set does not cover (see <a href="#verification">verification</a>).
+      </p>
+    </section>
+
+    <section id="layout">
+      <h2><span class="label">03 layout</span>The on-disk layout</h2>
+      <p>
+        The whole disk is 64 blocks of 1024 bytes. Every structure is stored in native little-endian
+        order, so a block can be read straight into a C array of the right struct type.
+      </p>
+<pre><code>Block:   0          1          2          3 ... 6          7 ... 63
+      +----------+----------+----------+--------------+-------------------+
+      | Super-   | Inode    | Data     | Inode table  | Data region       |
+      | block    | bitmap   | bitmap   | 64 inodes    | 57 blocks         |
+      +----------+----------+----------+--------------+-------------------+
+
+inode (64 bytes):  type | size | link_count | direct[8] | indirect | reserved[4]
+dirent (32 bytes): inode (0xFFFFFFFF = unused) | name[28]   -> 32 per block
+indirect block:    uint32_t ptr[256]  (0 = unused)</code></pre>
+      <p class="figcap">Fixed VSFS geometry, from <code>vsfs.h</code>.</p>
+      <div class="diskmap-box" style="max-width:320px;margin:20px 0" aria-hidden="true">
+        <p class="diskmap-title">clean.img: amber blocks 10-20 are /docs/big.bin; the outlined one (18) is its indirect block</p>
+        <div class="diskmap">
+          <span class="sb" style="animation-delay:0ms" title="block 0"></span>
+          <span class="bm" style="animation-delay:22ms" title="block 1"></span>
+          <span class="bm" style="animation-delay:44ms" title="block 2"></span>
+          <span class="it" style="animation-delay:66ms" title="block 3"></span>
+          <span class="it" style="animation-delay:88ms" title="block 4"></span>
+          <span class="it" style="animation-delay:110ms" title="block 5"></span>
+          <span class="it" style="animation-delay:132ms" title="block 6"></span>
+          <span class="use" style="animation-delay:154ms" title="block 7"></span>
+          <span class="use" style="animation-delay:176ms" title="block 8"></span>
+          <span class="use" style="animation-delay:198ms" title="block 9"></span>
+          <span class="use" style="animation-delay:220ms" title="block 10"></span>
+          <span class="use" style="animation-delay:242ms" title="block 11"></span>
+          <span class="use" style="animation-delay:264ms" title="block 12"></span>
+          <span class="use" style="animation-delay:286ms" title="block 13"></span>
+          <span class="use" style="animation-delay:308ms" title="block 14"></span>
+          <span class="use" style="animation-delay:330ms" title="block 15"></span>
+          <span class="use" style="animation-delay:352ms" title="block 16"></span>
+          <span class="use" style="animation-delay:374ms" title="block 17"></span>
+          <span class="ind" style="animation-delay:396ms" title="block 18"></span>
+          <span class="use" style="animation-delay:418ms" title="block 19"></span>
+          <span class="use" style="animation-delay:440ms" title="block 20"></span>
+          <span style="animation-delay:462ms" title="block 21"></span>
+          <span style="animation-delay:484ms" title="block 22"></span>
+          <span style="animation-delay:506ms" title="block 23"></span>
+          <span style="animation-delay:528ms" title="block 24"></span>
+          <span style="animation-delay:550ms" title="block 25"></span>
+          <span style="animation-delay:572ms" title="block 26"></span>
+          <span style="animation-delay:594ms" title="block 27"></span>
+          <span style="animation-delay:616ms" title="block 28"></span>
+          <span style="animation-delay:638ms" title="block 29"></span>
+          <span style="animation-delay:660ms" title="block 30"></span>
+          <span style="animation-delay:682ms" title="block 31"></span>
+          <span style="animation-delay:704ms" title="block 32"></span>
+          <span style="animation-delay:726ms" title="block 33"></span>
+          <span style="animation-delay:748ms" title="block 34"></span>
+          <span style="animation-delay:770ms" title="block 35"></span>
+          <span style="animation-delay:792ms" title="block 36"></span>
+          <span style="animation-delay:814ms" title="block 37"></span>
+          <span style="animation-delay:836ms" title="block 38"></span>
+          <span style="animation-delay:858ms" title="block 39"></span>
+          <span style="animation-delay:880ms" title="block 40"></span>
+          <span style="animation-delay:902ms" title="block 41"></span>
+          <span style="animation-delay:924ms" title="block 42"></span>
+          <span style="animation-delay:946ms" title="block 43"></span>
+          <span style="animation-delay:968ms" title="block 44"></span>
+          <span style="animation-delay:990ms" title="block 45"></span>
+          <span style="animation-delay:1012ms" title="block 46"></span>
+          <span style="animation-delay:1034ms" title="block 47"></span>
+          <span style="animation-delay:1056ms" title="block 48"></span>
+          <span style="animation-delay:1078ms" title="block 49"></span>
+          <span style="animation-delay:1100ms" title="block 50"></span>
+          <span style="animation-delay:1122ms" title="block 51"></span>
+          <span style="animation-delay:1144ms" title="block 52"></span>
+          <span style="animation-delay:1166ms" title="block 53"></span>
+          <span style="animation-delay:1188ms" title="block 54"></span>
+          <span style="animation-delay:1210ms" title="block 55"></span>
+          <span style="animation-delay:1232ms" title="block 56"></span>
+          <span style="animation-delay:1254ms" title="block 57"></span>
+          <span style="animation-delay:1276ms" title="block 58"></span>
+          <span style="animation-delay:1298ms" title="block 59"></span>
+          <span style="animation-delay:1320ms" title="block 60"></span>
+          <span style="animation-delay:1342ms" title="block 61"></span>
+          <span style="animation-delay:1364ms" title="block 62"></span>
+          <span style="animation-delay:1386ms" title="block 63"></span>
+        </div>
+        <ul class="legend">
+          <li><i style="background:var(--rose)"></i>superblock</li>
+          <li><i style="background:var(--violet)"></i>bitmaps</li>
+          <li><i style="background:var(--teal)"></i>inodes</li>
+          <li><i style="background:var(--amber)"></i>data in use</li>
+          <li><i style="background:var(--amber);outline:1px dashed #fff8;outline-offset:-3px"></i>indirect</li>
+          <li><i style="background:#222c33"></i>free</li>
+        </ul>
+      </div>
+      <p>
+        Names live only in directory entries, never in inodes, which is what makes hard links possible:
+        in the test image, <code>/a.txt</code> and <code>/docs/a_link.txt</code> are two entries that
+        both point to inode 1.
+      </p>
+    </section>
+
+    <section id="architecture">
+      <h2><span class="label">04 architecture</span>Architecture: three passes</h2>
+      <p>
+        Some errors cannot be detected until the entire tree has been seen. An inode is only an
+        orphan if <em>no</em> directory anywhere references it, and a block is only leaked if
+        <em>no</em> inode owns it. So the checker runs in three passes that build up shared state in
+        one context struct.
+      </p>
+<pre><code>        disk.img (read-only)
+             |
+  [1] LOAD & VALIDATE (scaffold + validate_superblock)
+      superblock, inode bitmap, data bitmap, inodes[64] -> memory
+             |
+  [2] DIRECTORY WALK (walk_dir, recursive from inode 0)
+      prints ENTRY lines           -> actual_refs[inode]++
+      reports dangling_dirent      -> visited_dir[inode] = 1
+      reports dir_cycle
+             |
+  [3] CROSS-CHECK (check_all_inodes_and_blocks)
+      for each inode:  bitmap agreement, check_block_ptr() on every
+                       pointer (range, bitmap, owner), orphan / link count
+      for each block:  bitmap says used but block_refs == 0 -> leaked
+             |
+        STATUS clean (exit 0)  |  STATUS corrupt errors=N (exit 1)</code></pre>
+      <p class="figcap">Data flows down; pass 3 reads the counts that pass 2 produced.</p>
+    </section>
+
+    <section id="decisions">
+      <h2><span class="label">05 decisions</span>Design decisions and tradeoffs</h2>
+
+      <h3>Check block ownership per inode, not per path</h3>
+      <p>
+        The obvious place to validate a file's blocks is during the directory walk, when the file is
+        printed. That is wrong for hard links. <code>/a.txt</code> and <code>/docs/a_link.txt</code>
+        are the same inode, so the walk visits its block twice, and a per-path check would report the
+        file as a duplicate owner of its own block. I kept the walk responsible only for printing and
+        counting references, and moved every <code>check_block_ptr()</code> call into pass 3, which runs
+        exactly once per allocated inode. A block that shows up twice there really does have two owners.
+      </p>
+
+      <h3>Count <code>.</code> and <code>..</code> before skipping them</h3>
+      <p>
+        <code>link_count</code> includes the <code>.</code> entry in a directory and the <code>..</code>
+        entries in each of its children. The walk must not recurse into those entries (that would loop
+        forever), but it must still count them. So the order inside the loop matters: validate the
+        target, increment <code>actual_refs</code>, and only then skip <code>.</code>/<code>..</code>.
+        Skipping first would make every directory fail with <code>link_count_mismatch</code>.
+      </p>
+
+      <h3>The indirect block is a data block too</h3>
+      <p>
+        When a file grows past 8 KB, the indirect pointer names a block that holds 256 more pointers.
+        That block itself is allocated from the data region, so it needs the same treatment as any
+        data block: it must be marked in the bitmap and owned by only one inode. It is checked first,
+        and its contents are read only if the pointer is inside the data region. A garbage indirect
+        pointer such as 200 on a 64-block disk is reported once and never dereferenced.
+      </p>
+<pre><code>if (ino-&gt;indirect != 0) {
+    check_block_ptr(ctx, i, ino-&gt;indirect);   /* the block itself */
+    if (in_data_region(ctx, ino-&gt;indirect)) {  /* then its contents */
+        uint32_t ptrs[VSFS_INDIRECT_PTRS];
+        if (read_block(ctx-&gt;fp, ino-&gt;indirect, ptrs) == 0) {
+            for (uint32_t p = 0; p &lt; VSFS_INDIRECT_PTRS; p++) {
+                if (ptrs[p] != 0) {
+                    check_block_ptr(ctx, i, ptrs[p]);
+                }
+            }
+        }
+    }
+}</code></pre>
+      <p class="figcap">Excerpt from <code>check_all_inodes_and_blocks()</code> in <code>statimg.c</code>.</p>
+
+      <h3>Never trust on-disk strings or links</h3>
+      <ul class="plain">
+        <li>
+          <strong>Names:</strong> <code>name[28]</code> has no room for a terminator when a name is
+          exactly 28 characters, so each name is copied into a 29-byte buffer and terminated by hand
+          before any string function touches it.
+        </li>
+        <li>
+          <strong>Cycles:</strong> a directory is marked visited as soon as <code>walk_dir</code> enters
+          it. If an entry points to a directory that is already marked, the checker prints
+          <code>dir_cycle</code> instead of recursing, so a corrupted image cannot cause a stack overflow.
+        </li>
+        <li>
+          <strong>Keep going after errors:</strong> each problem increments a counter and the scan
+          continues. One run reports every problem on the disk instead of stopping at the first.
+        </li>
+      </ul>
+
+      <h3>Tradeoff: everything in memory</h3>
+      <p>
+        All bitmaps and inodes are loaded once, and the tracking arrays (<code>actual_refs</code>,
+        <code>block_refs</code>, <code>block_owner</code>, <code>visited_dir</code>) are fixed-size
+        arrays in one struct, so there is no <code>malloc</code> and nothing to free. That is the right
+        call for a 64-block disk. On a real volume with millions of inodes this would need bitmaps
+        instead of counters and multiple passes over the inode table instead of holding it in memory.
+      </p>
+    </section>
+
+    <section id="verification">
+      <h2><span class="label">06 verification</span>How I verified it</h2>
+      <p>
+        I verified in three layers: the eight course images, extra edge-case images I generated, and
+        Valgrind on every image. Every image produced exactly the errors I expected, and nothing else.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Image</th><th>Defect</th><th>Output</th></tr></thead>
+          <tbody>
+            <tr><td><code>clean</code></td><td>none</td><td><code>STATUS clean</code>, exit 0</td></tr>
+            <tr><td><code>leak_block</code></td><td>bit set for unused block 25</td><td><code>leaked_block block=25</code></td></tr>
+            <tr><td><code>unmarked_block</code></td><td>block 20 in use, bit clear</td><td><code>unmarked_block inode=3 block=20</code></td></tr>
+            <tr><td><code>dup_block</code></td><td><code>/a.txt</code> also claims block 10</td><td><code>duplicate_block block=10 first_inode=1 second_inode=3</code></td></tr>
+            <tr><td><code>dir_links</code></td><td>wrong link count + ghost entry</td><td><code>dangling_dirent</code>, <code>link_count_mismatch inode=1</code></td></tr>
+            <tr><td><code>orphan</code></td><td>unreferenced inode 4</td><td><code>inode_bitmap_mismatch</code>, <code>orphan_inode inode=4</code></td></tr>
+            <tr><td><code>cycle</code></td><td><code>/docs/loop</code> points to root</td><td><code>dir_cycle path=/docs/loop inode=0</code></td></tr>
+            <tr><td><code>bad_magic</code></td><td>wrong magic number</td><td><code>bad_superblock</code>, exit 1</td></tr>
+            <tr><td>edge: <code>bad_indirect</code></td><td>indirect pointer = 200</td><td><code>invalid_block_ptr block=200</code>, not read</td></tr>
+            <tr><td>edge: <code>meta_ptr</code></td><td>file points at inode table block 3</td><td><code>invalid_block_ptr inode=1 block=3</code></td></tr>
+            <tr><td>edge: <code>long_name</code></td><td>28-byte name, no NUL</td><td>printed correctly, clean</td></tr>
+            <tr><td>edge: truncated</td><td>1000-byte file</td><td>message on stderr, exit 2</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>A crash that set a bitmap bit before any inode claimed the block:</p>
+<pre><code>$ ./statimg test_imgs/leak_block.img
+SUPERBLOCK blocks=64 inodes=64 data_start=7 data_blocks=57
+ENTRY path=/a.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs inode=2 type=DIR size=128 links=2 blocks=[9]
+ENTRY path=/docs/a_link.txt inode=1 type=FILE size=120 links=2 blocks=[8]
+ENTRY path=/docs/big.bin inode=3 type=FILE size=10240 links=1 blocks=[10,11,12,13,14,15,16,17,18,19,20] indirect=18
+ERROR leaked_block block=25
+STATUS corrupt errors=1</code></pre>
+
+      <p>Valgrind with <code>--leak-check=full</code> reported zero errors on all 12 images:</p>
+<pre><code>==527== HEAP SUMMARY:
+==527==     in use at exit: 0 bytes in 0 blocks
+==527==   total heap usage: 3 allocs, 3 frees, 8,664 bytes allocated
+==527== All heap blocks were freed -- no leaks are possible
+==527== ERROR SUMMARY: 0 errors from 0 contexts (suppressed: 0 from 0)</code></pre>
+      <p class="figcap">The 3 allocations are <code>fopen</code> and stdio buffers; the checker itself never calls <code>malloc</code>.</p>
+    </section>
+
+    <section id="edgecase">
+      <h2><span class="label">07 debugging</span>An edge case I had to explain</h2>
+      <p>
+        Before I had the official test images, I tested against images I generated myself from the
+        spec. My cycle image added an entry <code>/docs/loop</code> pointing back to the root. The
+        checker reported <strong>two</strong> errors on it:
+      </p>
+<pre><code>ERROR dir_cycle path=/docs/loop inode=0
+ERROR link_count_mismatch inode=0 expected=3 actual=4
+STATUS corrupt errors=2</code></pre>
+      <p>
+        When I ran the official <code>cycle.img</code>, it reported only <code>dir_cycle</code>. One
+        explanation would have been a bug in the reference counting, so I compared the two images.
+        The <code>ENTRY</code> line for <code>/docs/loop</code> gave it away: the official image had
+        <code>links=4</code> on the root inode and mine had <code>links=3</code>.
+      </p>
+      <p>
+        The loop entry is a real directory entry pointing at inode 0, so it genuinely adds a fourth
+        reference (<code>/.</code>, <code>/..</code>, <code>/docs/..</code>, and
+        <code>/docs/loop</code>). The official image's link count already included it; mine did not.
+        The checker was right both times. The difference was in the test data, and the second error
+        on my image was a real inconsistency I had built in by accident.
+      </p>
+      <div class="callout">
+        <strong>What it confirmed:</strong> a cycle entry still counts as a reference. The walk
+        increments <code>actual_refs</code> before deciding not to recurse, so the cycle is reported
+        and the reference count stays accurate.
+      </div>
+    </section>
+
+    <section id="next">
+      <h2><span class="label">08 next</span>Limitations and what I would do next</h2>
+      <ul class="plain">
+        <li>
+          <strong>Directories only use direct blocks.</strong> A directory with more than
+          8 &times; 32 entries would need its indirect block walked too. The block checks already cover
+          it; the walk does not.
+        </li>
+        <li>
+          <strong>Fixed geometry.</strong> The superblock must match <code>vsfs.h</code> exactly. Reading
+          the geometry from the superblock and sizing the arrays dynamically would support other disk sizes.
+        </li>
+        <li>
+          <strong>Detection only.</strong> The natural next step is a repair mode that writes to a copy:
+          clear leaked bits, set unmarked bits, fix link counts, and move orphans into a
+          <code>lost+found</code> directory. Duplicate blocks are the hard case, because one owner has to lose.
+        </li>
+        <li>
+          <strong>Automated diffing.</strong> The tests are checked by reading output. Saving expected
+          output for each image and diffing in <code>make test</code> would catch regressions automatically.
+        </li>
+      </ul>
+      <p>
+        <a href="https://github.com/Dena3/vsfs-inspector">Full source, test images, and build steps on GitHub</a>
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <a href="../index.html">Dena Ahmadzai</a> &middot; <a href="mailto:dena.ahmadzazi@gmail.com">dena.ahmadzazi@gmail.com</a> &middot; <a href="https://github.com/Dena3">GitHub</a> &middot; <a href="https://www.linkedin.com/in/dena-ahmadzai-38b2022ba">LinkedIn</a>
+    </div>
+  </footer>
+</body>
+</html>
